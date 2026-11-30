@@ -248,8 +248,8 @@ void loop() {
 ```
 
 <!-- Fotos da Versão 1: protótipo com display e teste do sensor -->
-![Protoboard montada com o display OLED](../imagens/protoboard_com_display.png)
-![Protótipo com display (V1)](../imagens/image-4.png)
+![Protoboard montada com o display OLED](imagens/protoboard_com_display.png)
+![Protótipo com display (V1)](imagens/image-4.png)
 
 Funcionou na simulação. O problema veio quando fui rodar de verdade, na
 prática: o ESP32 conectava no Wi-Fi, mas a comunicação com a página/webserver
@@ -352,8 +352,8 @@ void loop() {
 ```
 
 <!-- Fotos da Versão 2: circuito físico com o LED e o divisor, e testes -->
-![Circuito físico com LED (divisor 10k/10k, G27)](../imagens/circuito_sensor_5v_divisor_led_g27.png)
-![Testes da Versão 2 com o LED](../imagens/image-5.png)
+![Circuito físico com LED (divisor 10k/10k, G27)](imagens/circuito_sensor_5v_divisor_led_g27.png)
+![Testes da Versão 2 com o LED](imagens/image-5.png)
 
 ### Como a função funciona
 
