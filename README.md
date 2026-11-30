@@ -265,86 +265,120 @@ lugar: quando o gás passa do limite, o LED acende e o sistema avisa. Sem
 dependência de servidor web, sem tela para travar. Montei o circuito físico de
 verdade, fiz os testes e essa versão foi a que rodou de ponta a ponta.
 
-O código final ficou bem mais enxuto. Ele ainda conecta no Wi-Fi, mas, em vez
-de abrir um servidor, só envia a leitura para um endpoint via HTTP. O LED no
-pino **G27** (com resistor de 330 Ω) é o alerta visual, e o sensor continua no
+O código final conecta no Wi-Fi e **publica a leitura via MQTT** no broker
+público `test.mosquitto.org:1883`, nos tópicos `seu_projeto_123/gas` (nível de
+gás em %) e `seu_projeto_123/alerta` (0 = ok, 1 = alerta). O LED no pino
+**G27** (com resistor de 330 Ω) é o alerta visual, e o sensor continua no
 **G34** com o divisor 10k/10k. Segue o código que está rodando agora (rede e
 senha escondidas):
 
+> Observação sobre o pino: o enunciado da atividade cita o LED em **GPIO25**;
+> eu montei o circuito físico em **GPIO27**, que é o pino usado no código
+> abaixo. Se for seguir o enunciado à risca, basta religar o LED no GPIO25 e
+> trocar `PIN_LED` de 27 para 25.
+
 ```cpp
 #include <WiFi.h>
-#include <HTTPClient.h>
+#include <PubSubClient.h>
 
-// 1. Configurações de Wi-Fi e Servidor (preencha com os seus dados)
+// 1. Configurações de Wi-Fi (preencha com os seus dados)
 const char* ssid       = "SEU_SSID_AQUI";
 const char* password   = "SUA_SENHA_AQUI";
-const char* serverUrl  = "http://SEU_IP_OU_SERVIDOR/endpoint"; // Ex: http://192.168.1.100:5000/dados
 
-// 2. Pinos conforme o diagrama (circuito_sensor_5v_divisor_led_g27.png)
-const int PIN_SENSOR   = 34; // AOUT do sensor MQ (após o divisor R1/R2)
-const int PIN_LED      = 27; // LED ligado no G27 com resistor de 330 ohms
+// 2. Broker MQTT (público de teste) e tópicos
+const char* MQTT_BROKER    = "test.mosquitto.org";
+const int   MQTT_PORT      = 1883;
+const char* MQTT_CLIENT_ID = "esp32_mq2_leonardo";
+const char* TOPICO_GAS     = "seu_projeto_123/gas";     // nível de gás (%)
+const char* TOPICO_ALERTA  = "seu_projeto_123/alerta";  // 0 = ok, 1 = alerta
 
-// 3. Limite de disparo do LED (ajuste conforme o Serial Monitor em ar limpo)
-const int LIMITE_GAS   = 1500;
+// 3. Pinos (circuito físico montado em GPIO27)
+const int PIN_SENSOR = 34; // AOUT do MQ-2 após o divisor 10k/10k
+const int PIN_LED    = 27; // LED com resistor de 330 ohms
 
-// Intervalo de envio para o servidor (em milissegundos)
+// 4. Histerese 60/50 (%) e calibração do ADC
+const int LIMITE_LIGA = 60; // acende o LED / alerta = 1
+const int LIMITE_DESL = 50; // apaga o LED / alerta = 0
+// Valor de ADC (0..4095) considerado 100% de gás nesta montagem.
+// Com o divisor 10k/10k, ~3000 cobre a faixa útil do sensor.
+// Ajuste após o burn-in do MQ-2. (60% = raw 1800, 50% = raw 1500.)
+const int GAS_MAX_RAW = 3000;
+
+// Intervalo de publicação (ms)
 unsigned long ultimoEnvio = 0;
-const unsigned long INTERVALO_ENVIO = 5000; // Envia a cada 5 segundos
+const unsigned long INTERVALO_ENVIO = 1000;
 
-void setup() {
-  Serial.begin(115200);
-  pinMode(PIN_LED, OUTPUT);
-  digitalWrite(PIN_LED, LOW);
+WiFiClient espClient;
+PubSubClient client(espClient);
 
-  // Conecta ao Wi-Fi
-  Serial.print("Conectando ao Wi-Fi");
+bool estadoAlerta = false;
+
+void conectaWiFi() {
+  if (WiFi.status() == WL_CONNECTED) return;
+  Serial.print("Conectando ao Wi-Fi ");
+  Serial.print(ssid);
   WiFi.begin(ssid, password);
   while (WiFi.status() != WL_CONNECTED) {
     delay(500);
     Serial.print(".");
   }
-  Serial.println("\nWi-Fi conectado! IP: " + WiFi.localIP().toString());
+  Serial.println(" OK");
+  Serial.println(WiFi.localIP());
+}
+
+void conectaMQTT() {
+  while (!client.connected()) {
+    Serial.print("Conectando ao MQTT...");
+    if (client.connect(MQTT_CLIENT_ID)) {
+      Serial.println(" OK");
+    } else {
+      Serial.print(" falhou, rc=");
+      Serial.print(client.state());
+      Serial.println(" (nova tentativa em 5 s)");
+      delay(5000);
+    }
+  }
+}
+
+int lerGasPercent() {
+  int raw = analogRead(PIN_SENSOR);                 // 0..4095
+  int pct = map(raw, 0, GAS_MAX_RAW, 0, 100);      // normaliza 0..100 %
+  return constrain(pct, 0, 100);
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(PIN_LED, OUTPUT);
+  digitalWrite(PIN_LED, LOW);
+  analogReadResolution(12);
+  analogSetPinAttenuation(PIN_SENSOR, ADC_11db);
+  conectaWiFi();
+  client.setServer(MQTT_BROKER, MQTT_PORT);
 }
 
 void loop() {
-  // Lê o valor analógico do sensor MQ (0 a 4095)
-  int leituraGas = analogRead(PIN_SENSOR);
-  bool alertaGas = (leituraGas > LIMITE_GAS);
+  conectaWiFi();
+  if (!client.connected()) conectaMQTT();
+  client.loop();
 
-  // Controle imediato do LED no pino G27
-  if (alertaGas) {
-    digitalWrite(PIN_LED, HIGH); // Acende o LED se passar do limite
-  } else {
-    digitalWrite(PIN_LED, LOW);  // Apaga o LED em ar limpo
-  }
+  int gas = lerGasPercent();
 
-  // Envia os dados para o servidor no intervalo definido
+  // Histerese 60/50
+  if (gas >= LIMITE_LIGA)      estadoAlerta = true;
+  else if (gas <= LIMITE_DESL) estadoAlerta = false;
+
+  digitalWrite(PIN_LED, estadoAlerta ? HIGH : LOW);
+
   if (millis() - ultimoEnvio >= INTERVALO_ENVIO) {
     ultimoEnvio = millis();
 
-    Serial.printf("Leitura MQ (G34): %d | Alerta LED (G27): %s\n",
-                  leituraGas, alertaGas ? "ACESO" : "APAGADO");
+    char bufGas[8];
+    itoa(gas, bufGas, 10);
+    client.publish(TOPICO_GAS, bufGas, true);                  // retain
+    client.publish(TOPICO_ALERTA, estadoAlerta ? "1" : "0", true); // retain
 
-    if (WiFi.status() == WL_CONNECTED) {
-      HTTPClient http;
-      http.begin(serverUrl);
-      http.addHeader("Content-Type", "application/json");
-
-      // Monta o JSON com a leitura e o estado do alerta
-      String payload = "{\"sensor\":" + String(leituraGas) +
-                       ",\"alerta\":" + String(alertaGas ? "true" : "false") + "}";
-
-      int httpCode = http.POST(payload);
-      if (httpCode > 0) {
-        Serial.printf("Servidor respondeu: %d\n", httpCode);
-      } else {
-        Serial.printf("Erro no envio HTTP: %s\n", http.errorToString(httpCode).c_str());
-      }
-      http.end();
-    } else {
-      Serial.println("Wi-Fi desconectado. Tentando reconectar...");
-      WiFi.reconnect();
-    }
+    Serial.printf("Gás: %d%% | Alerta LED (G27): %s\n",
+                  gas, estadoAlerta ? "ACESO" : "APAGADO");
   }
 
   delay(200);
@@ -359,17 +393,21 @@ void loop() {
 
 A lógica é simples e direta:
 
-- No `setup()`, configuro o pino do LED como saída e conecto no Wi-Fi.
-- No `loop()`, leio o sensor com `analogRead(PIN_SENSOR)` (valor de 0 a 4095).
-- Se a leitura passar de `LIMITE_GAS` (ajustei em 1500 depois de olhar o
-  Serial Monitor com ar limpo), considero que tem gás: `alertaGas = true`.
+- No `setup()`, configuro o pino do LED como saída, conecto no Wi-Fi e aponto o
+  cliente MQTT para o broker `test.mosquitto.org:1883`.
+- No `loop()`, leio o sensor com `analogRead(PIN_SENSOR)` (valor de 0 a 4095) e
+  converto para uma porcentagem de gás (0 a 100 %) com `map(raw, 0, GAS_MAX_RAW, 0, 100)`.
+- Aplico a **histerese 60/50**: se a leitura passa de 60 % o alerta liga
+  (`estadoAlerta = true`); se cai abaixo de 50 % o alerta desliga. Entre 50 % e
+  60 % o estado anterior é mantido, evitando que o LED fique piscando na borda.
 - O LED acende na hora (`digitalWrite(PIN_LED, HIGH)`) se o alerta for
   verdadeiro, e apaga em ar limpo.
-- A cada 5 segundos, monto um JSON com a leitura e o estado do alerta e mando
-  para o servidor via `HTTPClient`. Se o Wi-Fi cair no meio, tento reconectar.
+- A cada 1 segundo, publico `seu_projeto_123/gas` (a %) e `seu_projeto_123/alerta`
+  (0 ou 1) via MQTT, com `retain` ligado para novos assinantes já receberem o
+  último valor. Se o Wi-Fi cair, o código tenta reconectar.
 
 O detalhe do divisor: como ele corta a tensão pela metade, a leitura "crua" que
-chega no ESP32 já está escalada. Por isso o `LIMITE_GAS` foi calibrado
+chega no ESP32 já está escalada. Por isso o `GAS_MAX_RAW` foi calibrado
 observando o Serial Monitor em ar limpo e com o gás simulado (isqueiro sem
 chama, por perto), e não um valor tirado do papel.
 
@@ -377,9 +415,12 @@ chama, por perto), e não um valor tirado do papel.
 
 1. Abra o `src/firmware.ino` (ou o arquivo do Wokwi) na Arduino IDE ou PlatformIO.
 2. Preencha `ssid` e `password` com a sua rede Wi-Fi.
-3. Ajuste `LIMITE_GAS` conforme o seu sensor (veja o Serial Monitor com ar limpo).
+3. Se necessário, ajuste `GAS_MAX_RAW` conforme a calibração do seu sensor
+   (veja o Serial Monitor com ar limpo e com o gás simulado).
 4. Faça o upload para o ESP32 e abra o Serial Monitor (115200 baud) para
    acompanhar as leituras.
+5. Para ver as publicações, conecte um cliente MQTT (ex.: MQTT Explorer ou
+   `test.mosquitto.org`) e assine `seu_projeto_123/#`.
 
 ## Estrutura do projeto
 
@@ -387,21 +428,34 @@ chama, por perto), e não um valor tirado do papel.
 G-s-sensor/
 ├── README.md
 ├── src/
-│   └── firmware.ino        # código final (Versão 2, com LED)
+│   └── firmware.ino        # código final (Versão 2, LED + MQTT)
 ├── wokwi/
 │   ├── diagram.json        # circuito simulado
 │   └── firmware.ino        # cópia usada no simulador
 └── imagens/                # fotos do protótipo e dos testes
 ```
 
+## Requisitos do enunciado atendidos
+
+| Requisito                          | Status | Onde |
+|------------------------------------|--------|------|
+| ≥ 1 sensor + ≥ 1 atuador           | OK     | MQ-2 (sensor) + LED (atuador) |
+| Comunicação **MQTT** obrigatória   | OK     | `PubSubClient` → `test.mosquitto.org:1883` |
+| Módulo de comunicação (Wi-Fi)      | OK     | descrito acima + `diagram.json` |
+| Tópicos `seu_projeto_123/gas` e `/alerta` | OK | publicados no `loop()` |
+| Histerese 60/50                    | OK     | `LIMITE_LIGA`/`LIMITE_DESL` |
+| Fluxograma + pseudocódigo          | ver Fig. 3 do relatório | — |
+
+Observação: o enunciado cita o LED em GPIO25; o protótipo físico deste projeto
+usa GPIO27 (conforme indicado no código e no diagrama).
+
 ## Próximos passos
 
-Se eu fosse levar adiante, a melhoria mais óbvia seria trocar o envio via HTTP
-por **MQTT**: um broker recebe a leitura e qualquer cliente assina o tópico,
-sem precisar de um servidor HTTP próprio. Também daria para adicionar uma
-**histerese** (dois limiares, um para acender e outro para apagar) para o LED
-não ficar piscando quando a leitura fica na borda. Mas a Versão 2 já faz o que
-se propôs: avisa quando tem gás.
+Com MQTT e histerese já implementados, um próximo passo natural seria montar um
+painel (ex.: MQTT Explorer ou Node-RED) para visualizar o histórico das
+publicações em `seu_projeto_123/gas`, ou usar o *Last Will* (LWT) do MQTT para
+detectar se o ESP32 caiu. Também daria para adicionar um segundo sensor ou um
+buzzer como segundo atuador de alarme.
 
 ## Sobre as imagens
 
