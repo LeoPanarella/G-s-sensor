@@ -247,9 +247,9 @@ void loop() {
 }
 ```
 
-<!-- COLOQUE AQUI: foto do protótipo no Wokwi com o display e da protoboard montada -->
-![Protótipo com display no Wokwi](../imagens/prototipo_wokwi_v1.png)
+<!-- Fotos da Versão 1: protótipo com display e teste do sensor -->
 ![Protoboard montada com o display OLED](../imagens/protoboard_com_display.png)
+![Protótipo com display (V1)](../imagens/image-4.png)
 
 Funcionou na simulação. O problema veio quando fui rodar de verdade, na
 prática: o ESP32 conectava no Wi-Fi, mas a comunicação com a página/webserver
@@ -351,9 +351,9 @@ void loop() {
 }
 ```
 
-<!-- COLOQUE AQUI: circuito físico com o LED e o divisor, e fotos dos testes -->
+<!-- Fotos da Versão 2: circuito físico com o LED e o divisor, e testes -->
 ![Circuito físico com LED (divisor 10k/10k, G27)](../imagens/circuito_sensor_5v_divisor_led_g27.png)
-![Testes da Versão 2 com o LED](../imagens/testes_v2_led.png)
+![Testes da Versão 2 com o LED](../imagens/image-5.png)
 
 ### Como a função funciona
 
@@ -410,7 +410,7 @@ As fotos enviadas durante o desenvolvimento devem ser colocadas na pasta
 
 | Arquivo recebido                  | Uso no README                        |
 |-----------------------------------|--------------------------------------|
-| `protoboard_com_display.png`      | Protótipo V1 com display             |
+| `protoboard_com_display.png`, `image-4.png` | Protótipo V1 com display         |
 | `image-1.png`, `image-2.png`      | Testes iniciais do sensor (V1)       |
 | `image-3.png`                     | Teste do MQ-2 completo (V1)          |
 | `circuito_sensor_5v_divisor_led_g27.png` | Circuito V2 com LED (G27)    |
