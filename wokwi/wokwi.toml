@@ -1,0 +1,3 @@
+[wokwi]
+version = 1
+firmware = "../src/firmware.ino"

@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "author": "Leonardo Panarella Neto",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "esp32-devkit-v1",
+      "id": "esp32",
+      "top": 40,
+      "left": 40,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-gas-sensor",
+      "id": "mq2",
+      "top": 20,
+      "left": 380,
+      "attrs": { "ppm": "400" }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r1",
+      "top": 300,
+      "left": 250,
+      "rotate": 90,
+      "attrs": { "value": "10k" }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r2",
+      "top": 300,
+      "left": 360,
+      "rotate": 90,
+      "attrs": { "value": "10k" }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r3",
+      "top": -40,
+      "left": 300,
+      "rotate": 90,
+      "attrs": { "value": "330" }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led",
+      "top": -60,
+      "left": 420,
+      "rotate": 90,
+      "attrs": { "color": "red" }
+    }
+  ],
+  "connections": [
+    [ "mq2:VCC", "esp32:VIN", "red", [] ],
+    [ "mq2:GND", "esp32:GND", "black", [] ],
+    [ "mq2:AOUT", "r1:1", "orange", [] ],
+    [ "r1:2", "esp32:GPIO34", "green", [] ],
+    [ "r1:2", "r2:1", "green", [] ],
+    [ "r2:2", "esp32:GND", "black", [] ],
+    [ "esp32:GPIO27", "r3:1", "blue", [] ],
+    [ "r3:2", "led:A", "blue", [] ],
+    [ "led:C", "esp32:GND", "black", [] ]
+  ]
+}
